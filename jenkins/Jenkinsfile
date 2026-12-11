@@ -2,18 +2,15 @@ pipeline {
     agent any
 
     environment {
-        // Vault address — use the VM IP, not 127.0.0.1 (must match the cert SAN)
-        VAULT_ADDR = 'https://rvj.dev.fyre.ibm.com:8200'
         GITHUB_REPO = 'paritkum/simple-java-maven-app'
     }
 
     stages {
-
         stage('Checkout via Vault PAT') {
             steps {
                 withVault(
                     configuration: [
-                        vaultUrl: "${VAULT_ADDR}",
+                        vaultUrl: 'https://rvj.dev.fyre.ibm.com:8200',
                         vaultCredentialId: 'vault-token',
                         engineVersion: 2
                     ],
@@ -27,7 +24,6 @@ pipeline {
                         ]
                     ]
                 ) {
-                    // GITHUB_PAT is injected by the controller and masked in all logs
                     sh '''
                         git clone https://${GITHUB_PAT}@github.com/${GITHUB_REPO}.git source
                     '''
@@ -52,15 +48,8 @@ pipeline {
     }
 
     post {
-        always {
-            // Clean workspace — never leave cloned source with embedded tokens
-            cleanWs()
-        }
-        success {
-            echo 'Build succeeded.'
-        }
-        failure {
-            echo 'Build failed. Check the logs above.'
-        }
+        always { cleanWs() }
+        success { echo 'Build succeeded.' }
+        failure { echo 'Build failed. Check the logs above.' }
     }
 }
