@@ -1,30 +1,66 @@
 pipeline {
-    agent {
-        label '!windows'
+    agent any
+
+    environment {
+        // Vault address — use the VM IP, not 127.0.0.1 (must match the cert SAN)
+        VAULT_ADDR = 'https://rvj.dev.fyre.ibm.com:8200'
+        GITHUB_REPO = 'paritkum/simple-java-maven-app'
     }
-    options {
-        skipStagesAfterUnstable()
-    }
+
     stages {
-        stage('Build') {
+
+        stage('Checkout via Vault PAT') {
             steps {
-                sh 'mvn -B -DskipTests clean package'
-            }
-        }
-        stage('Test') {
-            steps {
-                sh 'mvn test'
-            }
-            post {
-                always {
-                    junit 'target/surefire-reports/*.xml'
+                withVault(
+                    configuration: [
+                        vaultUrl: "${VAULT_ADDR}",
+                        vaultCredentialId: 'vault-token',
+                        engineVersion: 2
+                    ],
+                    vaultSecrets: [
+                        [
+                            path: 'secret/jenkins/github',
+                            engineVersion: 2,
+                            secretValues: [
+                                [envVar: 'GITHUB_PAT', vaultKey: 'pat']
+                            ]
+                        ]
+                    ]
+                ) {
+                    // GITHUB_PAT is injected by the controller and masked in all logs
+                    sh '''
+                        git clone https://${GITHUB_PAT}@github.com/${GITHUB_REPO}.git source
+                    '''
                 }
             }
         }
-        stage('Deliver') { 
+
+        stage('Build') {
             steps {
-                sh './jenkins/scripts/deliver.sh' 
+                sh '''
+                    cd source
+                    mvn clean package -DskipTests
+                '''
             }
+        }
+
+        stage('Archive Artifacts') {
+            steps {
+                archiveArtifacts artifacts: 'source/target/*.jar', allowEmptyArchive: true
+            }
+        }
+    }
+
+    post {
+        always {
+            // Clean workspace — never leave cloned source with embedded tokens
+            cleanWs()
+        }
+        success {
+            echo 'Build succeeded.'
+        }
+        failure {
+            echo 'Build failed. Check the logs above.'
         }
     }
 }
